@@ -458,3 +458,13 @@ select { background: #0d1727; color: #e7eef9; border: 1px solid #3a5066; border-
 .testing-cycle { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
 .testing-cycle input { width: 18px; height: 18px; accent-color: #60d5b4; }
 .testing-panel select:focus-visible { outline: 2px solid #60d5b4; outline-offset: 2px; }
+
+/* Independent channel sequence editors */
+.testing-editors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 20px; }
+.testing-editor { min-width: 0; padding: 18px; border: 1px solid #2a3b51; border-radius: 12px; }
+.testing-editor h3 { margin-top: 0; }
+.testing-routines { display: grid; gap: 10px; margin-top: 24px; }
+.testing-routines input, .testing-routines select { width: 100%; min-width: 0; }
+.testing-routines .testing-actions { margin: 0; }
+.testing-status { min-height: 3em; line-height: 1.5; overflow-wrap: anywhere; }
+@media (max-width: 1000px) { .testing-editors { grid-template-columns: 1fr; } }

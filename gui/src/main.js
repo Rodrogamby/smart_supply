@@ -386,7 +386,7 @@ function connect() {
 
   // When the connection closes, reset the buttons for another attempt
   client.on('close', () => {
-    stopTesting(false)
+    testingChannels.forEach(channel => stopTesting(channel, false))
     for (const channel of ['ch1', 'ch2']) {
       updateWaveforms(channel, null)
     }
@@ -433,8 +433,8 @@ document.querySelectorAll('.channel-command').forEach(button => {
       return
     }
 
-    if (testingRun?.channel === button.dataset.channel) {
-      $('testing-status').textContent = 'Stop the sequence before controlling this channel manually.'
+    if (testingRuns[button.dataset.channel]) {
+      testingElement(button.dataset.channel, 'status').textContent = 'Stop the sequence before controlling this channel manually.'
       return
     }
     const channel = button.dataset.channel
@@ -457,93 +457,215 @@ document.querySelectorAll('.channel-command').forEach(button => {
 })
 
 // relay sequence: each row holds a state for N seconds
-let testingRun = null
-let testingTimer = null
+const testingChannels = ['ch1', 'ch2']
+const testingRuns = { ch1: null, ch2: null }
+const testingTimers = { ch1: null, ch2: null }
+const testingBusy = { ch1: false, ch2: false }
+const routineApiBase = 'https://monitor.fla.mx/api'
+const testingElement = (channel, part) => $(`testing-${channel}-${part}`)
 
-function addTestingRow(seconds = 5, state = '1') {
+function addTestingRow(channel, seconds = 5, state = '1') {
   const row = document.createElement('tr')
-  row.innerHTML = `<td><input class="testing-time" type="number" min="1" max="86400" step="1" value="5" aria-label="Duration in seconds" required></td>
+  row.innerHTML = `<td><input class="testing-time" type="number" min="0.001" max="86400" step="0.001" value="5" aria-label="Duration in seconds" required></td>
     <td><select class="testing-state" aria-label="Relay state"><option value="1">On</option><option value="0">Off</option></select></td>
     <td><button type="button" class="secondary">Delete</button></td>`
   row.querySelector('input').value = seconds
   row.querySelector('select').value = state
   row.querySelector('button').addEventListener('click', () => row.remove())
-  $('testing-rows').append(row)
+  testingElement(channel, 'rows').append(row)
 }
 
-function lockTesting(locked) {
-  document.querySelectorAll('#testing-rows input, #testing-rows select, #testing-rows button, #testing-channel, #testing-cycle, #testing-add, #testing-play').forEach(element => {
+function lockTesting(channel) {
+  const locked = Boolean(testingRuns[channel] || testingBusy[channel])
+  $(`testing-${channel}`).querySelectorAll('input, select, button').forEach(element => {
     element.disabled = locked
   })
-  $('testing-stop').disabled = !locked
+  testingElement(channel, 'stop').disabled = !testingRuns[channel]
+}
+
+function readTestingSteps(channel) {
+  const rows = [...testingElement(channel, 'rows').rows]
+  if (!rows.length) throw new Error('Add at least one row.')
+  return rows.map(row => {
+    const input = row.querySelector('input')
+    if (!input.reportValidity()) throw new Error('Check the row durations.')
+    return { seconds: Number(input.value), state: row.querySelector('select').value }
+  })
 }
 
 // Local cancellation also works if the MQTT connection is lost
-function stopTesting(sendOff = true, reason = 'Stopped') {
-  if (!testingRun) return
-  const channel = testingRun.channel
-  testingRun = null
-  clearTimeout(testingTimer)
-  document.querySelectorAll('#testing-rows tr').forEach(row => row.classList.remove('active'))
-  lockTesting(false)
+function stopTesting(channel, sendOff = true, reason = 'Stopped') {
+  const run = testingRuns[channel]
+  if (!run) return
+  testingRuns[channel] = null
+  clearTimeout(testingTimers[channel])
+  testingTimers[channel] = null
+  testingElement(channel, 'rows').querySelectorAll('tr').forEach(row => row.classList.remove('active'))
+  lockTesting(channel)
+  const status = testingElement(channel, 'status')
   if (sendOff && client?.connected) {
-    client.publish(`command/${channel}`, '0', { retain: false, qos: 0 }, error => {
-      if (error) $('testing-status').textContent = `Could not send Off: ${error.message}`
-    })
-    $('testing-status').textContent = `${reason}. Off command sent to ${channel.toUpperCase()}; check the state indicator.`
+    status.textContent = `${reason}. Sending Off to ${channel.toUpperCase()}; check the state indicator.`
+    try {
+      client.publish(`command/${channel}`, '0', { retain: false, qos: 0 }, error => {
+        if (testingRuns[channel]) return
+        status.textContent = error
+          ? `Could not send Off: ${error.message}`
+          : `${reason}. Off command sent to ${channel.toUpperCase()}; check the state indicator.`
+      })
+    } catch (error) {
+      status.textContent = `Could not send Off: ${error.message}`
+    }
   } else {
-    $('testing-status').textContent = 'Connection lost. Sequence cancelled; relay state is unknown and Off could not be sent.'
+    status.textContent = 'Connection lost. Sequence cancelled; relay state is unknown and Off could not be sent.'
   }
   log(`Testing ${channel.toUpperCase()}: ${reason}`)
 }
 
 function runTestingStep(run, index) {
-  if (testingRun !== run) return
-  if (!client?.connected) return stopTesting(false)
+  const channel = run.channel
+  if (testingRuns[channel] !== run) return
+  if (!client?.connected) return stopTesting(channel, false)
   if (index === run.steps.length) {
-    if (!run.cyclic) return stopTesting(true, 'Completed')
+    if (!run.cyclic) return stopTesting(channel, true, 'Completed')
     index = 0
   }
   const step = run.steps[index]
-  document.querySelectorAll('#testing-rows tr').forEach((row, i) => row.classList.toggle('active', i === index))
-  $('testing-status').textContent = `${run.channel.toUpperCase()} · Row ${index + 1}/${run.steps.length} · ${step.state === '1' ? 'On' : 'Off'} · ${step.seconds} s`
-  client.publish(`command/${run.channel}`, step.state, { retain: false, qos: 0 }, error => {
-    if (testingRun !== run) return
-    if (error) return stopTesting(true, 'Publish failed')
-    testingTimer = setTimeout(() => runTestingStep(run, index + 1), step.seconds * 1000)
+  testingElement(channel, 'rows').querySelectorAll('tr').forEach((row, i) => row.classList.toggle('active', i === index))
+  testingElement(channel, 'status').textContent = `${channel.toUpperCase()} · Row ${index + 1}/${run.steps.length} · ${step.state === '1' ? 'On' : 'Off'} · ${step.seconds} s`
+  try {
+    client.publish(`command/${channel}`, step.state, { retain: false, qos: 0 }, error => {
+      if (testingRuns[channel] !== run) return
+      if (error) return stopTesting(channel, true, 'Publish failed')
+      testingTimers[channel] = setTimeout(() => runTestingStep(run, index + 1), step.seconds * 1000)
+    })
+  } catch (error) {
+    stopTesting(channel, true, `Publish failed: ${error.message}`)
+  }
+}
+
+async function routineRequest(path, options = {}) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 15000)
+  try {
+    const response = await fetch(`${routineApiBase}${path}`, { ...options, signal: controller.signal })
+    if (!response.ok) throw new Error(`Routine API: HTTP ${response.status}`)
+    return await response.json()
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+async function refreshTestingRoutines(channel, selected = '') {
+  const data = await routineRequest('/sequences')
+  if (!Array.isArray(data.sequences) || data.sequences.some(name => typeof name !== 'string')) {
+    throw new Error('Invalid routine list received.')
+  }
+  const select = testingElement(channel, 'saved')
+  const previous = selected || select.value
+  const prefix = `${channel}__`
+  select.replaceChildren(new Option('Select a routine', ''))
+  data.sequences.filter(name => name.startsWith(prefix)).sort().forEach(name => {
+    select.add(new Option(name.slice(prefix.length), name))
+  })
+  if ([...select.options].some(option => option.value === previous)) select.value = previous
+}
+
+async function withTestingApi(channel, action) {
+  if (testingRuns[channel] || testingBusy[channel]) return
+  testingBusy[channel] = true
+  lockTesting(channel)
+  try {
+    await action()
+  } catch (error) {
+    testingElement(channel, 'status').textContent = error.name === 'AbortError'
+      ? 'Routine API timed out. Try again.' : error.message
+  } finally {
+    testingBusy[channel] = false
+    lockTesting(channel)
+  }
+}
+
+function decodeRoutine(data) {
+  if (!data || typeof data.cyclic !== 'boolean' || !Array.isArray(data.periods) || !data.periods.length) {
+    throw new Error('Invalid routine received; current rows were kept.')
+  }
+  return data.periods.map(period => {
+    if (!period || !['ON', 'OFF'].includes(period.state) || !Number.isInteger(period.duration_ms)
+      || period.duration_ms < 1 || period.duration_ms > 86400000) {
+      throw new Error('Invalid routine period; current rows were kept.')
+    }
+    return { seconds: period.duration_ms / 1000, state: period.state === 'ON' ? '1' : '0' }
   })
 }
 
-$('testing-add').addEventListener('click', () => addTestingRow())
-$('testing-stop').addEventListener('click', () => stopTesting())
-$('testing-play').addEventListener('click', () => {
-  if (!client?.connected) {
-    $('testing-status').textContent = 'Connect to the broker first.'
-    return
-  }
-  const rows = [...$('testing-rows').rows]
-  if (!rows.length) {
-    $('testing-status').textContent = 'Add at least one row.'
-    return
-  }
-  for (const row of rows) {
-    if (!row.querySelector('input').reportValidity()) return
-  }
-  testingRun = {
-    channel: $('testing-channel').value,
-    cyclic: $('testing-cycle').checked,
-    steps: rows.map(row => ({ seconds: Number(row.querySelector('input').value), state: row.querySelector('select').value })),
-  }
-  lockTesting(true)
-  log(`Testing ${testingRun.channel.toUpperCase()}: started`)
-  runTestingStep(testingRun, 0)
+testingChannels.forEach(channel => {
+  testingElement(channel, 'add').addEventListener('click', () => addTestingRow(channel))
+  testingElement(channel, 'stop').addEventListener('click', () => stopTesting(channel))
+  testingElement(channel, 'play').addEventListener('click', () => {
+    if (testingRuns[channel] || testingBusy[channel]) return
+    const status = testingElement(channel, 'status')
+    if (!client?.connected) {
+      status.textContent = 'Connect to the broker first.'
+      return
+    }
+    try {
+      const steps = readTestingSteps(channel)
+      const run = { channel, cyclic: testingElement(channel, 'cycle').checked, steps }
+      testingRuns[channel] = run
+      lockTesting(channel)
+      log(`Testing ${channel.toUpperCase()}: started`)
+      runTestingStep(run, 0)
+    } catch (error) {
+      status.textContent = error.message
+    }
+  })
+  testingElement(channel, 'refresh').addEventListener('click', () => withTestingApi(channel, async () => {
+    await refreshTestingRoutines(channel)
+    testingElement(channel, 'status').textContent = 'Routine list updated.'
+  }))
+  testingElement(channel, 'save').addEventListener('click', () => withTestingApi(channel, async () => {
+    const name = testingElement(channel, 'name').value.trim()
+    if (!name || name.length > 80 || !/^[\p{L}\p{N} _.-]+$/u.test(name)) {
+      throw new Error('Use a routine name of 1–80 letters, numbers, spaces, _, . or -.')
+    }
+    const steps = readTestingSteps(channel)
+    const key = `${channel}__${name}`
+    await refreshTestingRoutines(channel)
+    const exists = [...testingElement(channel, 'saved').options].some(option => option.value === key)
+    if (exists && !window.confirm(`Replace routine "${name}" for ${channel.toUpperCase()}?`)) return
+    const routine = {
+      cyclic: testingElement(channel, 'cycle').checked,
+      periods: steps.map(step => ({ state: step.state === '1' ? 'ON' : 'OFF', duration_ms: Math.round(step.seconds * 1000) })),
+    }
+    await routineRequest(`/sequences/${encodeURIComponent(key)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(routine),
+    })
+    testingElement(channel, 'status').textContent = `Routine "${name}" saved for ${channel.toUpperCase()}.`
+    try {
+      await refreshTestingRoutines(channel, key)
+    } catch (error) {
+      testingElement(channel, 'status').textContent += ' Refresh list to see it.'
+    }
+  }))
+  testingElement(channel, 'load').addEventListener('click', () => withTestingApi(channel, async () => {
+    const key = testingElement(channel, 'saved').value
+    if (!key || !key.startsWith(`${channel}__`)) throw new Error('Select a saved routine first.')
+    const data = await routineRequest(`/sequences/${encodeURIComponent(key)}`)
+    const steps = decodeRoutine(data)
+    testingElement(channel, 'rows').replaceChildren()
+    steps.forEach(step => addTestingRow(channel, step.seconds, step.state))
+    testingElement(channel, 'cycle').checked = data.cyclic
+    testingElement(channel, 'name').value = key.slice(`${channel}__`.length)
+    testingElement(channel, 'status').textContent = 'Routine loaded. Press Play to start.'
+  }))
+  addTestingRow(channel, 5, '1')
+  addTestingRow(channel, 5, '0')
+  withTestingApi(channel, () => refreshTestingRoutines(channel))
 })
 
 // Warn before leaving: closing the page cannot guarantee an Off delivery
 window.addEventListener('beforeunload', event => {
-  if (!testingRun) return
+  if (!testingChannels.some(channel => testingRuns[channel])) return
   event.preventDefault()
   event.returnValue = ''
 })
-addTestingRow(5, '1')
-addTestingRow(5, '0')
