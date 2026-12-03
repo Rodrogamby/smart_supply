@@ -17,7 +17,7 @@ class Worker:
         self.tim  = Timer(2)
 
         self.cnt = 0
-        self.meas = [0,0,0,0,0,0,0,0]
+        self.meas = [[0,0,0,0,0,0,0,0], [0,0,0,0,0,0,0,0]]
 
         self.recover()
 
@@ -59,33 +59,36 @@ class Worker:
 
     def measure(self):
         self.cnt += 1
-        self.meas[0] += self.meter.get_vrms() # TODO: Continuous SPI transmission 
-        self.meas[1] += self.meter.get_irms()
-        self.meas[2] += self.meter.get_p()
-        self.meas[3] += self.meter.get_q()
-        self.meas[4] += self.meter.get_s()
-        self.meas[5] += self.meter.get_pf()
-        self.meas[6] += self.meter.get_angle()
-        self.meas[7] += self.meter.get_frequency()
-        if self.cnt >= Worker.sample_rate * Worker.publish_interval:
-            for i in range(len(self.meas)):
-                self.meas[i] /= self.cnt
-            self.publish()
-            self.cnt = 0
-            self.meas = [0, 0, 0, 0, 0, 0 ,0, 0]
+        for k in range(len(self.meter)):
+            self.meas[k][0] += self.meter[k].get_vrms() # TODO: Continuous SPI transmission 
+            self.meas[k][1] += self.meter[k].get_irms()
+            self.meas[k][2] += self.meter[k].get_p()
+            self.meas[k][3] += self.meter[k].get_q()
+            self.meas[k][4] += self.meter[k].get_s()
+            self.meas[k][5] += self.meter[k].get_pf()
+            self.meas[k][6] += self.meter[k].get_angle()
+            self.meas[k][7] += self.meter[k].get_frequency()
+            if self.cnt >= Worker.sample_rate * Worker.publish_interval:
+                for i in range(len(self.meas[k])):
+                    self.meas[k][i] /= self.cnt
+                self.publish()
+                self.cnt = 0
+                self.meas[k] = [0, 0, 0, 0, 0, 0 ,0, 0]
 
     def publish(self):
-        readings = {
-            "vrms": self.meas[0],
-            "irms": self.meas[1],
-            "p": self.meas[2],
-            "q": self.meas[3],
-            "s": self.meas[4], 
-            "pf": self.meas[5], 
-            "angle": self.meas[6],
-            "freq": self.meas[7],
-            "waveform": self.meter.waveform_capture()
-        }
-        self.sender.send(readings)
+        for meter in self.meter:
+            idn = meter.idn - 1
+            readings = {
+                "vrms": self.meas[idn][0],
+                "irms": self.meas[idn][1],
+                "p": self.meas[idn][2],
+                "q": self.meas[idn][3],
+                "s": self.meas[idn][4], 
+                "pf": self.meas[idn][5], 
+                "angle": self.meas[idn][6],
+                "freq": self.meas[idn][7],
+                "waveform": meter.waveform_capture()
+            }
+            self.sender.send(readings, meter.idn)
         Log.debug('Published readings.')
 

@@ -90,15 +90,10 @@ class Sender:
 
         Log.info(f'Connected to broker: {self.client.server}:{self.client.port}')
 
-    def send(self, message):  # throws exception
-        topic = b'telemetry/ch1'
+    def send(self, message, ch):  # throws exception
+        topic = b'telemetry/ch1' if ch == 1 else b'telemetry/ch2'
         jsonized = json.dumps(message)
         self.client.publish(
                 topic,
                 jsonized.encode("utf-8"),
                 qos=0)
-
-
-
-
-

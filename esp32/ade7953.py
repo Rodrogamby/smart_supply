@@ -123,7 +123,8 @@ class ADE7953:
     class Module():
         spi = SPI(2, sck=Pin(12), miso=Pin(11), mosi=(13), polarity=1, baudrate=2000000) # share hardware spi
 
-        def __init__(self, en, cs, v_fscale=500, i_fscale=500):
+        def __init__(self, idn, en, cs, v_fscale=500, i_fscale=500):
+            self.idn = idn
             self.en = Pin(en, mode=Pin.OUT, value=1) # enable
             self.cs = Pin(cs, mode=Pin.OUT, value=1) # chip select
             self.v_fscale = v_fscale
