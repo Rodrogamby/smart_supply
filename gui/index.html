@@ -179,7 +179,8 @@
               <h3 id="testing-ch1-title">Channel 1</h3>
               <div class="testing-table-wrap"><table class="testing-table"><thead><tr><th scope="col">Time (seconds)</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead><tbody id="testing-ch1-rows"></tbody></table></div>
               <div class="testing-actions"><button id="testing-ch1-add" type="button" class="secondary">+ Add row</button><button id="testing-ch1-play" type="button">Play</button><button id="testing-ch1-stop" type="button" class="secondary" disabled>Stop</button></div>
-              <label class="testing-cycle"><input id="testing-ch1-cycle" type="checkbox"> Cyclic — repeat the sequence</label>
+              <label class="testing-repetitions" for="testing-ch1-repetitions">Total executions <input id="testing-ch1-repetitions" type="number" min="1" max="1000" step="1" value="1" required aria-describedby="testing-ch1-repeat-help"></label>
+              <p id="testing-ch1-repeat-help" class="muted">1 = run once; 3 = run the complete sequence three times.</p>
               <div class="testing-routines">
                 <label for="testing-ch1-name">Routine name</label>
                 <input id="testing-ch1-name" type="text" maxlength="80" placeholder="Routine name" autocomplete="off">
@@ -194,7 +195,8 @@
               <h3 id="testing-ch2-title">Channel 2</h3>
               <div class="testing-table-wrap"><table class="testing-table"><thead><tr><th scope="col">Time (seconds)</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead><tbody id="testing-ch2-rows"></tbody></table></div>
               <div class="testing-actions"><button id="testing-ch2-add" type="button" class="secondary">+ Add row</button><button id="testing-ch2-play" type="button">Play</button><button id="testing-ch2-stop" type="button" class="secondary" disabled>Stop</button></div>
-              <label class="testing-cycle"><input id="testing-ch2-cycle" type="checkbox"> Cyclic — repeat the sequence</label>
+              <label class="testing-repetitions" for="testing-ch2-repetitions">Total executions <input id="testing-ch2-repetitions" type="number" min="1" max="1000" step="1" value="1" required aria-describedby="testing-ch2-repeat-help"></label>
+              <p id="testing-ch2-repeat-help" class="muted">1 = run once; 3 = run the complete sequence three times.</p>
               <div class="testing-routines">
                 <label for="testing-ch2-name">Routine name</label>
                 <input id="testing-ch2-name" type="text" maxlength="80" placeholder="Routine name" autocomplete="off">

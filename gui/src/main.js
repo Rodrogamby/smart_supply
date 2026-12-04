@@ -526,12 +526,13 @@ function runTestingStep(run, index) {
   if (testingRuns[channel] !== run) return
   if (!client?.connected) return stopTesting(channel, false)
   if (index === run.steps.length) {
-    if (!run.cyclic) return stopTesting(channel, true, 'Completed')
+    run.completed += 1
+    if (run.completed >= run.repetitions) return stopTesting(channel, true, `Completed ${run.repetitions} execution(s)`)
     index = 0
   }
   const step = run.steps[index]
   testingElement(channel, 'rows').querySelectorAll('tr').forEach((row, i) => row.classList.toggle('active', i === index))
-  testingElement(channel, 'status').textContent = `${channel.toUpperCase()} · Row ${index + 1}/${run.steps.length} · ${step.state === '1' ? 'On' : 'Off'} · ${step.seconds} s`
+  testingElement(channel, 'status').textContent = `${channel.toUpperCase()} · Execution ${run.completed + 1}/${run.repetitions} · Row ${index + 1}/${run.steps.length} · ${step.state === '1' ? 'On' : 'Off'} · ${step.seconds} s`
   try {
     client.publish(`command/${channel}`, step.state, { retain: false, qos: 0 }, error => {
       if (testingRuns[channel] !== run) return
@@ -585,17 +586,51 @@ async function withTestingApi(channel, action) {
   }
 }
 
+function readTestingRepetitions(channel) {
+  const input = testingElement(channel, 'repetitions')
+  const count = Number(input.value)
+  if (!input.reportValidity() || !Number.isInteger(count) || count < 1 || count > 1000) {
+    throw new Error('Total executions must be a whole number from 1 to 1000.')
+  }
+  return count
+}
+
+// Store finite repetitions as ordinary periods for the existing API.
+function encodeRoutine(steps, repetitions) {
+  if (steps.length * repetitions > 10000) throw new Error('Save supports up to 10,000 total steps. Reduce rows or executions.')
+  const periods = []
+  for (let i = 0; i < repetitions; i += 1) {
+    steps.forEach(step => periods.push({ state: step.state === '1' ? 'ON' : 'OFF', duration_ms: Math.round(step.seconds * 1000) }))
+  }
+  return { cyclic: false, periods }
+}
+
 function decodeRoutine(data) {
   if (!data || typeof data.cyclic !== 'boolean' || !Array.isArray(data.periods) || !data.periods.length) {
     throw new Error('Invalid routine received; current rows were kept.')
   }
-  return data.periods.map(period => {
+  const steps = data.periods.map(period => {
     if (!period || !['ON', 'OFF'].includes(period.state) || !Number.isInteger(period.duration_ms)
       || period.duration_ms < 1 || period.duration_ms > 86400000) {
       throw new Error('Invalid routine period; current rows were kept.')
     }
     return { seconds: period.duration_ms / 1000, state: period.state === 'ON' ? '1' : '0' }
   })
+  // Find the shortest exact repeating block; equivalent routines may be compacted.
+  const prefix = new Array(steps.length).fill(0)
+  const equal = (a, b) => a.state === b.state && a.seconds === b.seconds
+  for (let i = 1; i < steps.length; i += 1) {
+    let j = prefix[i - 1]
+    while (j > 0 && !equal(steps[i], steps[j])) j = prefix[j - 1]
+    if (equal(steps[i], steps[j])) j += 1
+    prefix[i] = j
+  }
+  const length = steps.length - prefix[steps.length - 1]
+  const count = steps.length % length === 0 ? steps.length / length : 1
+  if (data.cyclic) return { steps, repetitions: 1 }
+  return count <= 1000
+    ? { steps: steps.slice(0, steps.length / count), repetitions: count }
+    : { steps, repetitions: 1 }
 }
 
 testingChannels.forEach(channel => {
@@ -610,7 +645,7 @@ testingChannels.forEach(channel => {
     }
     try {
       const steps = readTestingSteps(channel)
-      const run = { channel, cyclic: testingElement(channel, 'cycle').checked, steps }
+      const run = { channel, repetitions: readTestingRepetitions(channel), completed: 0, steps }
       testingRuns[channel] = run
       lockTesting(channel)
       log(`Testing ${channel.toUpperCase()}: started`)
@@ -629,14 +664,12 @@ testingChannels.forEach(channel => {
       throw new Error('Use a routine name of 1–80 letters, numbers, spaces, _, . or -.')
     }
     const steps = readTestingSteps(channel)
+    const repetitions = readTestingRepetitions(channel)
+    const routine = encodeRoutine(steps, repetitions)
     const key = `${channel}__${name}`
     await refreshTestingRoutines(channel)
     const exists = [...testingElement(channel, 'saved').options].some(option => option.value === key)
     if (exists && !window.confirm(`Replace routine "${name}" for ${channel.toUpperCase()}?`)) return
-    const routine = {
-      cyclic: testingElement(channel, 'cycle').checked,
-      periods: steps.map(step => ({ state: step.state === '1' ? 'ON' : 'OFF', duration_ms: Math.round(step.seconds * 1000) })),
-    }
     await routineRequest(`/sequences/${encodeURIComponent(key)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(routine),
     })
@@ -651,12 +684,14 @@ testingChannels.forEach(channel => {
     const key = testingElement(channel, 'saved').value
     if (!key || !key.startsWith(`${channel}__`)) throw new Error('Select a saved routine first.')
     const data = await routineRequest(`/sequences/${encodeURIComponent(key)}`)
-    const steps = decodeRoutine(data)
+    const { steps, repetitions } = decodeRoutine(data)
     testingElement(channel, 'rows').replaceChildren()
     steps.forEach(step => addTestingRow(channel, step.seconds, step.state))
-    testingElement(channel, 'cycle').checked = data.cyclic
+    testingElement(channel, 'repetitions').value = repetitions
     testingElement(channel, 'name').value = key.slice(`${channel}__`.length)
-    testingElement(channel, 'status').textContent = 'Routine loaded. Press Play to start.'
+    testingElement(channel, 'status').textContent = data.cyclic
+      ? 'Legacy cyclic routine loaded as one execution. Set total executions before Play.'
+      : `Routine loaded: ${repetitions} execution(s). Press Play to start.`
   }))
   addTestingRow(channel, 5, '1')
   addTestingRow(channel, 5, '0')

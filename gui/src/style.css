@@ -468,3 +468,7 @@ select { background: #0d1727; color: #e7eef9; border: 1px solid #3a5066; border-
 .testing-routines .testing-actions { margin: 0; }
 .testing-status { min-height: 3em; line-height: 1.5; overflow-wrap: anywhere; }
 @media (max-width: 1000px) { .testing-editors { grid-template-columns: 1fr; } }
+
+/* Finite sequence executions */
+.testing-repetitions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.testing-repetitions input { width: 110px; }
