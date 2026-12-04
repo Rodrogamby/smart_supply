@@ -95,7 +95,7 @@
 		(instances
 			(project "smart_supply"
 				(path "/487ef637-7a03-4925-80c1-798e0c6f0bbd"
-					(page "6")
+					(page "5")
 				)
 			)
 		)
@@ -127,7 +127,7 @@
 				(justify left bottom)
 			)
 		)
-		(property "Sheetfile" "POWER_LINES.kicad_sch"
+		(property "Sheetfile" "power.kicad_sch"
 			(at 21.59 55.1946 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -162,7 +162,7 @@
 			(color 0 0 0 0)
 		)
 		(uuid "ec25a9df-b47e-476b-804e-5c9e6193e727")
-		(property "Sheetname" "Meter Modules"
+		(property "Sheetname" "ADE7953 ICs"
 			(at 44.45 20.8784 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -173,7 +173,7 @@
 				(justify left bottom)
 			)
 		)
-		(property "Sheetfile" "ADE_final.kicad_sch"
+		(property "Sheetfile" "meter_ic.kicad_sch"
 			(at 44.45 34.8746 0)
 			(show_name no)
 			(do_not_autoplace no)
